@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as z from "zod";
+import { SKILLS } from "./skills.ts";
 
 export const CONFIG_FILE = "sdlc.config.json";
 
@@ -28,9 +29,15 @@ const ConfigSchema = z.strictObject({
   /** Runs the test command in a container. Without it, generated code runs directly on this machine. */
   sandbox: SandboxSchema.optional(),
   maxFixAttempts: z.number().int().min(0).default(3),
+  /** Times an independent critic may send a plan or design back before a person sees it. Not used for small work. */
+  maxCritiqueRounds: z.number().int().min(0).default(1),
   maxReviewRounds: z.number().int().min(1).default(2),
   /** Times a run may go back to work on CI failures and review comments. */
   maxFollowUps: z.number().int().min(0).default(3),
+  /** Skills to leave out, for example because an eval shows that they do not help. */
+  disabledSkills: z.array(z.enum(SKILLS)).default([]),
+  /** Whether to propose lessons once a pull request is merged or closed. */
+  learn: z.boolean().default(true),
   jira: z
     .strictObject({
       /** For runs started from a brief: the project in which to create an epic. Also the project `watch` looks in. */

@@ -10,8 +10,10 @@ import { advance, approve, reject, resume } from "./engine.ts";
 import { followUp } from "./followup.ts";
 import { GitHub } from "./github.ts";
 import { JiraClient, jiraCredentialsFromEnv } from "./jira.ts";
+import { acceptLessons, proposeLessons } from "./learn.ts";
 import { ClaudeLlm } from "./llm.ts";
 import { artifactOf, costLine, costTable } from "./render.ts";
+import { SKILLS, Skills } from "./skills.ts";
 import { briefFromIssue } from "./stages.ts";
 import { RunStore } from "./store.ts";
 import type { RunState } from "./types.ts";
@@ -31,6 +33,9 @@ Usage, inside the git repository to change:
   sdlc resume [run] [--feedback …]  Retry a failed or interrupted run
   sdlc followup [run]               Act on CI failures and review comments
   sdlc watch [--once]               Do all of this from Jira comments
+  sdlc learn [run]                  Propose lessons from a run for future ones
+  sdlc learn [run] --accept 1,3     Keep some of them ("all" or "none" also work)
+  sdlc skills                       Show the skills and lessons each step uses
   sdlc status [run]                 Show one run and what it cost
   sdlc list                         List all runs
 
@@ -50,6 +55,7 @@ async function main(): Promise<void> {
       text: { type: "string" },
       feedback: { type: "string" },
       mode: { type: "string" },
+      accept: { type: "string" },
       interval: { type: "string" },
       once: { type: "boolean" },
       help: { type: "boolean", short: "h" },
@@ -80,6 +86,8 @@ async function main(): Promise<void> {
         store.save(state);
       },
     }),
+    // Read for each run, so that newly accepted lessons and guidance count at once.
+    skills: new Skills(workspace.root, config.disabledSkills),
     jira,
     codeHost: new GitHub(),
     save: () => store.save(state),
@@ -153,6 +161,36 @@ async function main(): Promise<void> {
         if (!(await followUp(context))) console.log("Nothing to follow up on");
       });
       break;
+    case "learn":
+      await store.exclusively(async () => {
+        const context = contextFor(store.load(runId));
+        const { state } = context;
+        if (values.accept !== undefined) {
+          const file = acceptLessons(context, values.accept);
+          console.log(file ? `Saved to ${file}. Commit it so that future runs and your colleagues use it.` : "Nothing was kept.");
+          return;
+        }
+        if (!state.proposal) await proposeLessons(context);
+        const { add = [], helpful = [], harmful = [] } = state.proposal ?? {};
+        for (const [index, { skill, text, evidence }] of add.entries()) console.log(`${index + 1}. [${skill}] ${text}\n   Why: ${evidence}`);
+        if (helpful.length > 0) console.log(`Helped in this run: ${helpful.join(", ")}`);
+        if (harmful.length > 0) console.log(`Did harm in this run: ${harmful.join(", ")}`);
+        if (add.length + helpful.length + harmful.length === 0) console.log("No lessons to decide on.");
+        else console.log(`\nTo keep them: sdlc learn ${state.id} --accept all, or name the numbers. Accepting also counts what helped or did harm.`);
+      });
+      break;
+    case "skills": {
+      const skills = new Skills(workspace.root, config.disabledSkills);
+      for (const name of SKILLS) {
+        const notes = [config.disabledSkills.includes(name) && "disabled", skills.guidance(name) && "with project guidance"].filter(Boolean);
+        console.log(`${name}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`);
+        const active = new Set(skills.activeLessons(name));
+        for (const lesson of skills.lessons.filter(({ skill }) => skill === name)) {
+          console.log(`  ${lesson.id} +${lesson.helpful}/-${lesson.harmful}${active.has(lesson) ? "" : " (not used)"}: ${lesson.text}`);
+        }
+      }
+      break;
+    }
     case "watch": {
       assertWatchable(config);
       const seconds = Number(values.interval ?? 60);

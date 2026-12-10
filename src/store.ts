@@ -32,6 +32,7 @@ export class RunStore {
       stage: "plan",
       status: "ready",
       usage: [],
+      events: [],
       contextFiles: [],
       progress: { story: 0, coded: false },
       changedTests: [],

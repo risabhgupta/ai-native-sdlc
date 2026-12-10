@@ -1,6 +1,7 @@
 import { checkOutBranch } from "./build.ts";
 import { required, type Context } from "./context.ts";
 import { reopen } from "./engine.ts";
+import { note, proposeLessons } from "./learn.ts";
 import { moveIssue } from "./stages.ts";
 
 /**
@@ -18,6 +19,11 @@ export async function followUp(context: Context): Promise<boolean> {
     state.outcome = status.state === "MERGED" ? "merged" : "closed";
     save();
     log(`  Pull request ${state.outcome}: ${state.prUrl}`);
+    // Only now is it known how the work was received. Not worth failing over.
+    if (config.learn) {
+      await proposeLessons(context).catch((error: unknown) => log(`  No lessons drawn: ${error instanceof Error ? error.message : String(error)}`));
+      if (state.proposal && state.proposal.add.length > 0) log(`  Lessons proposed. To decide on them: sdlc learn ${state.id}`);
+    }
     return true;
   }
 
@@ -39,6 +45,8 @@ export async function followUp(context: Context): Promise<boolean> {
 
   followUps.count += 1;
   followUps.commentIds.push(...requests.map(({ id }) => id));
+  for (const { text } of requests) note(state, "change_request", text);
+  for (const { name, log: output } of failures) note(state, "ci_failure", `${name}: ${output.slice(-1_000)}`);
   if (failures.length > 0) followUps.failedShas.push(status.headSha);
   log(`  Following up on ${requests.length} change requests and ${failures.length} failed checks`);
   await reopen(context, {

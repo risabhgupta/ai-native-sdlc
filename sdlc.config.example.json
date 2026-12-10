@@ -13,6 +13,7 @@
     "exclude": []
   },
   "maxFixAttempts": 3,
+  "maxCritiqueRounds": 1,
   "maxReviewRounds": 2,
   "maxFollowUps": 3,
   "jira": {

@@ -1,4 +1,5 @@
 import type { Context } from "./context.ts";
+import { note } from "./learn.ts";
 import { stages } from "./stages.ts";
 import { STAGES, type RunState } from "./types.ts";
 
@@ -39,6 +40,7 @@ export async function reject(context: Context, feedback: string): Promise<void> 
   assertAwaiting(context.state);
   if (!feedback.trim()) throw new Error("Rejecting needs feedback to act on");
   context.state.feedback = feedback;
+  note(context.state, "human_feedback", feedback);
   await proceed(context);
 }
 
@@ -47,7 +49,10 @@ export async function resume(context: Context, feedback?: string): Promise<void>
   const { state } = context;
   if (state.status === "awaiting_approval") throw new Error(`The ${state.stage} is waiting for approval: use approve or reject`);
   if (state.status === "done") throw new Error(`Run ${state.id} is already done`);
-  if (feedback?.trim()) state.feedback = feedback;
+  if (feedback?.trim()) {
+    state.feedback = feedback;
+    note(state, "human_feedback", feedback);
+  }
   await proceed(context);
 }
 

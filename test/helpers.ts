@@ -8,6 +8,7 @@ import type { PullRequest, PullRequestStatus } from "../src/github.ts";
 import type { CreateIssue, Jira, JiraComment, JiraIssue } from "../src/jira.ts";
 import type { LlmTool } from "../src/llm.ts";
 import { RunStore } from "../src/store.ts";
+import { Skills } from "../src/skills.ts";
 import type { ChangeSet, Plan, Review, RunState } from "../src/types.ts";
 import { Workspace } from "../src/workspace.ts";
 
@@ -69,6 +70,8 @@ export const blocked: Review = {
   findings: [{ severity: "blocking", path: "greet.txt", issue: "Wrong", suggestion: "Fix" }],
   acceptanceCriteria: [],
 };
+export const confirmed = { checks: [{ finding: 1, confirmed: true, reason: "Followed the code" }] };
+export const refuted = { checks: [{ finding: 1, confirmed: false, reason: "The caller rules it out" }] };
 export const delivery = { title: "Add a greeting", summary: "Adds it", releaseNotes: ["Greets you"] };
 
 export class FakeJira implements Jira {
@@ -128,7 +131,7 @@ export interface Harness {
   store: RunStore;
   root: string;
   jira: FakeJira;
-  prompts: { label: string; prompt: string; tools: LlmTool[] }[];
+  prompts: { label: string; system: string; prompt: string; tools: LlmTool[] }[];
   pullRequests: PullRequest[];
   pushes: string[];
   pullRequestStatus: PullRequestStatus;
@@ -165,17 +168,19 @@ export async function harness(options: {
   };
   const contextFor = (run: RunState): Context => ({
     state: run,
-    config: parseConfig(options.config ?? {}),
+    // The critic has tests of its own.
+    config: parseConfig({ maxCritiqueRounds: 0, ...(options.config as object) }),
     workspace,
     llm: {
-      async generate({ label, prompt, schema, tools = [] }) {
-        result.prompts.push({ label, prompt, tools });
+      async generate({ label, system, prompt, schema, tools = [] }) {
+        result.prompts.push({ label, system, prompt, tools });
         if (responses.length === 0) throw new Error(`Unexpected model call: ${label}`);
         const response = responses.shift();
         if (response instanceof Error) throw response;
         return schema.parse(typeof response === "function" ? await response(tools) : response);
       },
     },
+    skills: new Skills(root),
     jira: () => jira,
     codeHost: {
       async publish(_workspace, pullRequest) {

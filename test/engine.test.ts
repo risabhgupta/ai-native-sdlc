@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { advance, approve, reject, resume } from "../src/engine.ts";
 import type { LlmTool } from "../src/llm.ts";
 import {
-  acceptance, approved, blocked, checkedRepo, delivery, design, harness, nothing, plan, smallPlan, testCommand, write, type Harness,
+  acceptance, approved, blocked, checkedRepo, confirmed, delivery, design, harness, nothing, plan, smallPlan, testCommand, write, type Harness,
 } from "./helpers.ts";
 
 const jiraConfig = { transitions: { start: "In Progress", review: "In Review" } };
@@ -228,7 +228,7 @@ test("blocking findings are fixed and reviewed again, up to the limit", async ()
   const h = await harness({
     files: checkedRepo,
     config: { testCommand, maxReviewRounds: 2 },
-    responses: [smallPlan, oneStory, write("greet.txt", "hello\n"), blocked, write("greet.txt", "hello!\n"), blocked],
+    responses: [smallPlan, oneStory, write("greet.txt", "hello\n"), blocked, confirmed, write("greet.txt", "hello!\n"), blocked, confirmed],
   });
   await toReview(h);
   assert.deepEqual([h.context.state.stage, h.context.state.status], ["review", "awaiting_approval"]);

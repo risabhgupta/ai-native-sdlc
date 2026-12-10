@@ -1,5 +1,7 @@
 import { acceptancePaths, addContextFiles, ask, repositoryContext, required, section, type Context } from "./context.ts";
+import { note } from "./learn.ts";
 import { runCommand } from "./sandbox.ts";
+import type { SkillName } from "./skills.ts";
 import { AcceptanceTestsSchema, ChangeSetSchema, VerdictSchema, type RunState } from "./types.ts";
 import { ChangeRejected } from "./workspace.ts";
 
@@ -34,11 +36,11 @@ export async function checkOutBase({ state, workspace }: Pick<Context, "state" |
   await workspace.git("switch", state.baseBranch);
 }
 
-/** Has the model change code and commits the result. Returns false if it saw nothing to change. */
+/** Has the model change code and commits the result. Returns its summary, or undefined if it saw nothing to change. */
 export async function changeCode(
   context: Context,
-  { label, task, optional = false }: { label: string; task: string; optional?: boolean },
-): Promise<boolean> {
+  { label, task, skills, optional = false }: { label: string; task: string; skills: readonly SkillName[]; optional?: boolean },
+): Promise<string | undefined> {
   const { state, workspace, log } = context;
   const reserved = acceptancePaths(state);
   let rejection = "";
@@ -46,6 +48,7 @@ export async function changeCode(
     const { files, explorer } = repositoryContext(context);
     const changeSet = await ask(context, {
       label,
+      skills,
       schema: ChangeSetSchema,
       explorer,
       prompt:
@@ -59,14 +62,14 @@ export async function changeCode(
     });
     addContextFiles(state, explorer.seen);
     if (changeSet.changes.length === 0) {
-      if (optional) return false;
+      if (optional) return undefined;
       rejection = "It contained no changes.";
     } else {
       try {
         await workspace.applyAndCommit({ ...changeSet, summary: withKey(state, changeSet.summary) }, { seen: explorer.seen, reserved });
         addContextFiles(state, changeSet.changes.map(({ path }) => path));
         log(`  Committed: ${changeSet.summary}`);
-        return true;
+        return changeSet.summary;
       } catch (error) {
         if (!(error instanceof ChangeRejected)) throw error;
         rejection = error.message;
@@ -97,6 +100,7 @@ export async function writeAcceptanceTests(context: Context): Promise<void> {
     const { files, explorer } = repositoryContext(context);
     const { files: written } = await ask(context, {
       label: "Writing acceptance tests",
+      skills: ["writing-acceptance-tests"],
       schema: AcceptanceTestsSchema,
       explorer,
       prompt:
@@ -205,6 +209,7 @@ function adoptHumanEdits({ state: { acceptance }, workspace }: Context): void {
 /** Runs the tests and has failures fixed until they pass or the attempts run out. */
 export async function makeTestsPass(context: Context, stories = Infinity): Promise<void> {
   const { state, config } = context;
+  const earlier: { failure: string; change: string }[] = [];
   for (let fixes = 0; ; fixes++) {
     const { passed, acceptance } = await runTests(context, stories);
     if (passed) return;
@@ -214,19 +219,23 @@ export async function makeTestsPass(context: Context, stories = Infinity): Promi
         `${acceptance ? "Acceptance tests" : "Tests"} still fail after ${fixes} fix attempts. To give guidance: sdlc resume --feedback "..."\n${output.slice(-3_000)}`,
       );
     }
-    let failure = section("test_output", output);
+    let failure = output;
     if (acceptance) {
       const explanation = await judgeFailure(context, output, stories);
       if (explanation === undefined) continue;
-      failure = section("acceptance_failure", explanation);
+      failure = explanation;
     }
-    await changeCode(context, {
+    note(state, acceptance ? "acceptance_failure" : "test_failure", failure.slice(-1_000));
+    const change = await changeCode(context, {
       label: `Fixing tests (${fixes + 1}/${config.maxFixAttempts})`,
+      skills: ["debugging", "implementing"],
       task:
-        failure +
+        section("earlier_attempts", earlier.length > 0 ? earlier : undefined) +
+        section(acceptance ? "acceptance_failure" : "test_output", failure) +
         section("human_feedback", state.feedback) +
         "Verification failed as described. Fix the underlying cause. Do not delete, skip or weaken tests, and do not special-case them.",
     });
+    earlier.push({ failure: failure.slice(-1_000), change: change ?? "" });
   }
 }
 
@@ -237,6 +246,7 @@ async function judgeFailure(context: Context, output: string, stories: number): 
   const tests = acceptance.files.filter(({ story }) => story <= stories);
   const verdict = await ask(context, {
     label: "Judging the acceptance failure",
+    skills: ["writing-acceptance-tests"],
     schema: VerdictSchema,
     prompt:
       section("plan", state.plan) +
@@ -255,6 +265,7 @@ async function judgeFailure(context: Context, output: string, stories: number): 
     if (file && file.content !== content) Object.assign(file, { content, confirmed: false });
   }
   acceptance.revisions.push(verdict.explanation);
+  note(state, "test_correction", verdict.explanation);
   if (acceptance.committed) await workspace.commitFiles(acceptance.files, withKey(state, "Correct acceptance tests"));
   save();
   log(`  Corrected the acceptance tests: ${verdict.explanation}`);

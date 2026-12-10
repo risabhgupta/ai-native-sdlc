@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { ProposalSchema } from "./skills.ts";
 
 // ---- Structured outputs requested from Claude, one per kind of step ----
 
@@ -69,6 +70,27 @@ export const VerdictSchema = z.object({
   files: z.array(AcceptanceFileSchema).describe("If the tests are wrong: the corrected files. Otherwise empty"),
 });
 
+export const CritiqueSchema = z.object({
+  problems: z
+    .array(
+      z.object({
+        problem: z.string().describe("What goes wrong if this is built as written, and for which input or reader"),
+        correction: z.string().describe("The smallest change that resolves it"),
+      }),
+    )
+    .describe("Empty if building exactly this gives the right result"),
+});
+
+export const FindingChecksSchema = z.object({
+  checks: z.array(
+    z.object({
+      finding: z.number().int().describe("Number of the finding"),
+      confirmed: z.boolean(),
+      reason: z.string().describe("What following the code showed"),
+    }),
+  ),
+});
+
 export const ReviewSchema = z.object({
   summary: z.string(),
   findings: z.array(
@@ -130,6 +152,26 @@ export const RunStateSchema = z.object({
   /** Output of failed CI checks to fix. Kept apart from feedback because it is not to be obeyed. */
   ciFailures: z.string().optional(),
   usage: z.array(UsageSchema),
+  /** Corrections that happened along the way, from which lessons are drawn. */
+  events: z.array(
+    z.object({
+      stage: z.enum(STAGES),
+      kind: z.enum([
+        "human_feedback",
+        "critique",
+        "acceptance_failure",
+        "test_correction",
+        "test_failure",
+        "review_finding",
+        "refuted_finding",
+        "ci_failure",
+        "change_request",
+      ]),
+      text: z.string(),
+    }),
+  ),
+  /** Lessons waiting for a person to accept them. */
+  proposal: ProposalSchema.optional(),
   jira: z
     .object({
       sourceKey: z.string(),

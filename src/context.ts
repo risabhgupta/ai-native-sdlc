@@ -3,6 +3,7 @@ import { Explorer } from "./explore.ts";
 import type { CodeHost } from "./github.ts";
 import type { Jira } from "./jira.ts";
 import type { GenerateRequest, Llm } from "./llm.ts";
+import type { SkillName, Skills } from "./skills.ts";
 import type { RunState } from "./types.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -11,6 +12,7 @@ export interface Context {
   config: Config;
   workspace: Workspace;
   llm: Llm;
+  skills: Skills;
   /** Deferred, so runs that never touch Jira need no Jira credentials. */
   jira: () => Jira;
   codeHost: CodeHost;
@@ -30,10 +32,12 @@ export const section = (tag: string, value: unknown) =>
 
 export function ask<T>(
   context: Context,
-  { explorer, ...request }: Omit<GenerateRequest<T>, "system" | "tools"> & { explorer?: Explorer },
+  { explorer, skills, ...request }: Omit<GenerateRequest<T>, "system" | "tools"> & { explorer?: Explorer; skills: readonly SkillName[] },
 ): Promise<T> {
   context.log(`  ${request.label}...`);
-  return context.llm.generate({ system: SYSTEM, ...request, ...(explorer && { tools: explorer.tools }) });
+  const instructions = context.skills.instructions(skills);
+  const system = instructions ? `${SYSTEM}\n\n${instructions}` : SYSTEM;
+  return context.llm.generate({ system, ...request, ...(explorer && { tools: explorer.tools }) });
 }
 
 export function required<K extends keyof RunState>(state: RunState, key: K): NonNullable<RunState[K]> {

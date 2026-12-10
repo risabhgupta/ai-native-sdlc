@@ -1,0 +1,4 @@
+- Tests are `test/<name>.test.ts` files that use `node:test` and `node:assert/strict`. `npm test` finds them by that name.
+- `harness(...)` in `test/helpers.ts` sets up a run in a temporary git repository with scripted model answers and fake Jira and GitHub. Its critic is off unless the test sets `maxCritiqueRounds`.
+- Tests run in a container without network, without Docker and without this repository's git history. Create repositories with `createRepo()`.
+- To test the command line, start `node src/cli.ts` as a child process in such a repository, with `ANTHROPIC_API_KEY` unset.
