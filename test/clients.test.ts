@@ -4,7 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import * as z from "zod";
 import { adfToText, JiraClient, jiraCredentialsFromEnv, textToAdf } from "../src/jira.ts";
 import { parseStatus } from "../src/github.ts";
-import { ClaudeLlm, type LlmTool } from "../src/llm.ts";
+import { ClaudeLlm, createClient, type LlmTool } from "../src/llm.ts";
 import type { RunState } from "../src/types.ts";
 import { assertWithinBudget, recordUsage, totalCost, type TokenCounts } from "../src/usage.ts";
 
@@ -132,6 +132,22 @@ test("Claude: requests a schema, returns validated output and reports usage", as
   assert.deepEqual(body.output_config.format.schema.required, ["ok"]);
   assert.equal(body.cache_control, undefined, "caching a request that is never repeated only costs more");
   assert.deepEqual(usage, [["claude-opus-5-5", { inputTokens: 10, cacheReadTokens: 100, cacheWriteTokens: 20, outputTokens: 5 }]]);
+});
+
+test("Claude: names the workspace only when one is configured", async () => {
+  const { calls, fetchImpl } = fakeFetch(() => Response.json({ id: "m" }));
+  const request = () => createClient({ apiKey: "test", fetch: fetchImpl }).models.retrieve("m");
+  const before = process.env["ANTHROPIC_WORKSPACE_ID"];
+  try {
+    delete process.env["ANTHROPIC_WORKSPACE_ID"];
+    await request();
+    process.env["ANTHROPIC_WORKSPACE_ID"] = "wrkspc_1";
+    await request();
+  } finally {
+    if (before === undefined) delete process.env["ANTHROPIC_WORKSPACE_ID"];
+    else process.env["ANTHROPIC_WORKSPACE_ID"] = before;
+  }
+  assert.deepEqual(calls.map(({ headers }) => headers.get("anthropic-workspace-id")), [null, "wrkspc_1"]);
 });
 
 test("Claude: refusals, truncation and malformed output are distinct errors", async () => {

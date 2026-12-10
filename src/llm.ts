@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic, { type ClientOptions } from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import * as z from "zod";
 import type { Config } from "./config.ts";
@@ -35,6 +35,12 @@ export interface LlmHooks {
 }
 
 const MAX_TOOL_ROUNDS = 40;
+
+/** A client for the credentials in the environment. Keys that cover several workspaces also need to name one. */
+export function createClient(options: ClientOptions = {}): Anthropic {
+  const workspace = process.env["ANTHROPIC_WORKSPACE_ID"];
+  return new Anthropic({ ...options, ...(workspace && { defaultHeaders: { "anthropic-workspace-id": workspace } }) });
+}
 
 export class ClaudeLlm implements Llm {
   // Created on first use, so commands that never call the model need no credentials.
@@ -83,7 +89,7 @@ export class ClaudeLlm implements Llm {
     toolsExhausted: boolean,
   ): Promise<Message> {
     this.#hooks.beforeRequest();
-    this.#client ??= new Anthropic();
+    this.#client ??= createClient();
     // Only the schema is sent on: the helper's automatic parsing would throw a generic
     // parse error before we could report a refusal or a truncated response.
     const format = betaZodOutputFormat(schema);
