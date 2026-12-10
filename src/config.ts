@@ -4,24 +4,49 @@ import * as z from "zod";
 
 export const CONFIG_FILE = "sdlc.config.json";
 
+const SandboxSchema = z.strictObject({
+  /** Image with the project's toolchain, plus `sh` and `tar`. */
+  image: z.string().min(1),
+  network: z.enum(["none", "bridge"]).default("none"),
+  memory: z.string().default("4g"),
+  cpus: z.number().positive().default(2),
+  /** Directory names not copied in, such as node_modules built for another platform. */
+  exclude: z.array(z.string()).default([]),
+});
+export type SandboxConfig = z.infer<typeof SandboxSchema>;
+
 const ConfigSchema = z.strictObject({
   model: z.string().default("claude-opus-5-5"),
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]).default("high"),
-  /** Shell command that verifies a change. Without it the test stage reports "not configured". */
+  /** A run stops before its next request once it has cost this much. */
+  maxCostUsd: z.number().positive().default(25),
+  /** Branch that work starts from and pull requests target. Defaults to the one checked out at `start`. */
+  baseBranch: z.string().optional(),
+  /** Shell command that verifies a change. Without it nothing is verified by running it. */
   testCommand: z.string().min(1).optional(),
   testTimeoutSeconds: z.number().positive().default(600),
+  /** Runs the test command in a container. Without it, generated code runs directly on this machine. */
+  sandbox: SandboxSchema.optional(),
   maxFixAttempts: z.number().int().min(0).default(3),
   maxReviewRounds: z.number().int().min(1).default(2),
+  /** Times a run may go back to work on CI failures and review comments. */
+  maxFollowUps: z.number().int().min(0).default(3),
   jira: z
     .strictObject({
-      /** For runs started from a brief: the project in which to create an epic. */
-      projectKey: z.string().optional(),
+      /** For runs started from a brief: the project in which to create an epic. Also the project `watch` looks in. */
+      projectKey: z.string().regex(/^[A-Z][A-Z0-9_]*$/).optional(),
       createIssues: z.boolean().default(true),
       transitions: z
-        .strictObject({ start: z.string().optional(), review: z.string().optional() })
+        .strictObject({ start: z.string().optional(), review: z.string().optional(), done: z.string().optional() })
         .default({}),
+      /** Jira account ids whose `/sdlc` comments `watch` obeys. */
+      approvers: z.array(z.string().min(1)).default([]),
+      /** `watch` starts a run for each open issue in the project that has this label. */
+      intakeLabel: z.string().regex(/^[\w-]+$/).optional(),
+      /** `watch` starts nothing new while this many runs are unfinished. */
+      maxOpenRuns: z.number().int().positive().default(3),
     })
-    .default({ createIssues: true, transitions: {} }),
+    .prefault({}),
 });
 export type Config = z.infer<typeof ConfigSchema>;
 

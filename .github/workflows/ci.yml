@@ -19,4 +19,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      # Used by the sandbox tests, which run real containers.
+      - run: docker pull --quiet node:24-alpine
       - run: npm test

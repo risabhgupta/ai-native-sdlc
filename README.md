@@ -1,34 +1,45 @@
 # AI Native SDLC
 
-A command-line workflow that takes a Jira issue, or a plain brief, through the whole software delivery lifecycle to a reviewed pull request. Claude does the work of each stage, and a person approves the plan, the design and the final review.
+A command-line workflow that takes a Jira issue, or a plain brief, through the whole software delivery lifecycle to a reviewed pull request, and looks after that pull request until it is merged. Claude does the work of each stage. A person approves the plan, the design and the final review, from the command line or from Jira.
 
 ```mermaid
 flowchart LR
   J[Jira issue or brief] --> P[Plan]
   P --> G1{{Approve}} --> D[Design]
-  D --> G2{{Approve}} --> I[Implement]
-  I --> T[Test]
-  T -- fails --> T
+  D --> G2{{Approve}} --> S[Write acceptance tests]
+  G1 -- small work --> S
+  S --> I[Implement one story]
+  I --> T[Test in a sandbox]
+  T -- fails --> I
+  T -- next story --> I
   T --> R[Review]
   R -- blocking findings --> T
-  R --> G3{{Approve}} --> V[Deliver]
-  V --> PR[Pull request and Jira update]
+  R --> G3{{Approve}} --> PR[Pull request]
+  PR -- CI failures, change requests --> R
 ```
 
 | Stage | What happens | In Jira |
 |---|---|---|
-| **Plan** | Breaks the brief into stories with testable acceptance criteria | Reads the source issue |
-| **Design** | Selects the relevant files, then writes the technical design | Creates the approved stories, moves the source issue to "In Progress" |
-| **Implement** | Writes the code and its tests, and commits them to a new branch | The branch and commits carry the issue key |
-| **Test** | Runs your test command and fixes failures, up to a limit | |
+| **Plan** | Explores the code, then breaks the brief into stories with testable acceptance criteria | Reads the source issue |
+| **Track** | Starts only after the plan is approved | Creates the stories, moves the source issue to "In Progress" |
+| **Design** | Writes the technical design. Skipped for small work | |
+| **Specify** | Writes acceptance tests from the approved criteria, and checks that they fail before the change | |
+| **Implement** | Builds one story at a time, each verified before the next starts | Branch and commits carry the issue key |
+| **Test** | Verifies the finished work as a whole | |
 | **Review** | Reviews the diff against the acceptance criteria and fixes blocking findings | |
-| **Deliver** | Pushes the branch and opens a pull request with release notes | Comments with the link, moves the source issue to "In Review" |
+| **Deliver** | Opens the pull request with release notes | Comments with the link, moves the source issue to "In Review" |
 
-Delivery ends at the pull request. Merging and deploying stay with your team and your existing CI/CD.
+Merging and deploying stay with your team and your existing CI/CD.
+
+## Why you can trust a passing test
+
+Tests written together with the code tend to repeat its mistakes. Here, a separate step writes the acceptance tests from the plan and the design before the code exists. The step that writes the code can neither see nor change them. When one fails, it is told what behaviour is wrong, not what the test says.
+
+The review and the pull request state what that proves: how many of the tests were seen to fail before the change, whether any were corrected afterwards and why, and which existing tests were changed.
 
 ## Set up
 
-You need Node.js 22.18 or later, git, the [GitHub CLI](https://cli.github.com/) signed in with `gh auth login`, and an [Anthropic API key](https://platform.claude.com/).
+You need Node.js 22.18 or later, git, the [GitHub CLI](https://cli.github.com/) signed in with `gh auth login`, [Docker](https://docs.docker.com/get-started/get-docker/) for the sandbox, and an [Anthropic API key](https://platform.claude.com/).
 
 ```sh
 git clone https://github.com/risabhgupta/ai-native-sdlc.git
@@ -40,7 +51,8 @@ npm link        # makes the `sdlc` command available
 Then, in the repository you want to change:
 
 1. Copy [`.env.example`](.env.example) to `.env` and fill it in. Make sure git ignores `.env`.
-2. Copy [`sdlc.config.example.json`](sdlc.config.example.json) to `sdlc.config.json`, edit it and commit it.
+2. Copy [`sdlc.config.example.json`](sdlc.config.example.json) to `sdlc.config.json`, edit it and commit it. Remove what you do not need: every setting is optional.
+3. Run `sdlc doctor`. It checks every connection and runs your tests in the sandbox, without spending tokens or changing anything.
 
 ## Use
 
@@ -48,11 +60,29 @@ Then, in the repository you want to change:
 sdlc start --issue PROJ-123      # or --brief brief.md, or --text "Add a ..."
 sdlc approve                     # accept the waiting stage and continue
 sdlc reject --feedback "Split story 2, and keep the old endpoint"
-sdlc resume                      # retry after a failure or interruption
-sdlc status
+sdlc resume                      # retry after a failure; add --feedback to give guidance
+sdlc followup                    # act on CI failures and change requests
+sdlc status                      # where a run is, and what each stage cost
 ```
 
 Each run stops at a gate and prints the file to read. Runs are stored in `.sdlc/` in the target repository, which git ignores automatically.
+
+**Quick mode.** The plan judges the size of the work. Small work goes straight from the approved plan to the code, so you approve twice instead of three times. Decide for yourself with `--mode quick` or `--mode full`, either at `start` or when you approve the plan.
+
+### From Jira
+
+`sdlc watch` runs until you stop it and checks every minute. It:
+
+- starts a run for each open issue in `jira.projectKey` that has the label `jira.intakeLabel`
+- posts each plan, design and review as a comment, and waits
+- obeys replies from `jira.approvers`: `/sdlc approve`, `/sdlc reject <what to change>` and `/sdlc resume [guidance]`
+- follows up on pull requests, and moves the issue to "Done" once its pull request is merged
+
+Only replies that come after the question count, and only if nobody but an approver wrote or edited them. `sdlc doctor` shows your own account id. `watch` switches branches as it works, so give it a clone of its own.
+
+### On the pull request
+
+`followup` and `watch` act on failed checks, on inline comments, on reviews that request changes, and on ordinary comments that start with `/sdlc`. They consider only people with access to the repository (owners, members and collaborators). The result goes back to the review gate: nothing is pushed until you approve it.
 
 ## Configuration
 
@@ -60,29 +90,52 @@ Each run stops at a gate and prints the file to read. Runs are stored in `.sdlc/
 |---|---|---|
 | `model` | `claude-opus-5-5` | Claude model |
 | `effort` | `high` | `low`, `medium`, `high`, `xhigh` or `max`: thoroughness against cost |
+| `maxCostUsd` | `25` | A run stops before its next request once it has cost this much |
+| `baseBranch` | current branch | Where work starts and what pull requests target |
 | `testCommand` | none | Command that verifies a change. Without it nothing is tested, and the pull request says so |
 | `testTimeoutSeconds` | `600` | Time limit for the test command |
+| `sandbox.image` | none | Docker image to run the test command in. It needs your toolchain, `sh` and `tar` |
+| `sandbox.network` | `none` | `bridge` gives tests network access |
+| `sandbox.memory`, `.cpus` | `4g`, `2` | Limits |
+| `sandbox.exclude` | `[]` | Directory names to leave out of the sandbox |
 | `maxFixAttempts` | `3` | Fixes to try when tests fail |
 | `maxReviewRounds` | `2` | Review rounds before handing over to you |
-| `jira.projectKey` | none | For runs started from a brief: create an epic in this project |
+| `maxFollowUps` | `3` | Times a run may go back to work on its pull request |
+| `jira.projectKey` | none | Project for runs started from a brief, and for `watch` |
 | `jira.createIssues` | `true` | Create an issue for each planned story |
-| `jira.transitions.start`, `.review` | none | Transition or status names to apply to the source issue |
+| `jira.transitions.start`, `.review`, `.done` | none | Transition or status names to apply to the source issue |
+| `jira.approvers` | `[]` | Account ids whose `/sdlc` comments `watch` obeys |
+| `jira.intakeLabel` | none | Label that makes `watch` start a run |
+| `jira.maxOpenRuns` | `3` | `watch` starts nothing new while this many runs are unfinished |
 
-### How stories map to Jira
+**Dependencies in the sandbox.** Your project is copied in as it is on disk, including `node_modules` or a virtual environment. Packages with native code that were installed on macOS or Windows do not work in a Linux container. If you have any, build an image with the dependencies installed under `/workspace` and list their directory in `sandbox.exclude`.
 
-An epic gets stories. A story, task or bug gets sub-tasks. A sub-task gets none, because Jira allows nothing below it. This works with Jira Cloud; Jira Data Center uses a different API version and is not supported.
+**How stories map to Jira.** An epic gets stories. A story, task or bug gets sub-tasks. A sub-task gets none, because Jira allows nothing below it. Quick mode creates none. Only Jira Cloud is supported.
+
+**Cost.** Costs are estimates from [list prices](https://platform.claude.com/docs/en/about-claude/pricing) built into [`src/usage.ts`](src/usage.ts). For a model that is not listed there, the limit does not apply.
 
 ## Safety
 
-- **The test command runs generated code on your machine**, with your user's permissions. Anthropic, Jira and GitHub variables are removed from its environment, but it can still read files, including `.env`. For untrusted tickets or repositories, run `sdlc` in a container or VM.
-- The contents of selected files, the brief and test output are sent to the Anthropic API. Files that look like secrets (`.env`, private keys) are never sent.
-- The model cannot write outside the repository, through symlinks, to git-ignored files, or to `.git`, `.github/workflows`, `.sdlc` and `sdlc.config.json`.
-- Nothing is created in Jira before you approve the plan, and nothing is pushed before you approve the review.
+- **Sandbox.** With `sandbox` configured, tests run in a container that has a copy of the project and nothing else: no credentials, git history, host files, network or privileges. Whatever they write is discarded. Without it, **generated code runs directly on your machine**. `watch` refuses to run like that.
+- **Protected files.** The model cannot write outside the repository, to secrets or git-ignored files, or to anything that runs code or steers tools elsewhere: git, CI, hook and editor configuration, and instructions for AI agents such as `CLAUDE.md`.
+- **Git hooks** of the repository are skipped, because they would run generated code outside the sandbox. Keep those checks in your CI too.
+- **Approvals.** Nothing is created in Jira before you approve the plan, and nothing is pushed before you approve the review. Once pushed, your CI runs the code with whatever access you give it.
+- **Data.** The brief, the files the model reads and test output are sent to the Anthropic API. Files that look like secrets (`.env`, private keys, `.npmrc`) are never sent.
+
+## Measure
+
+```sh
+npm run eval                             # shows what would run
+npm run eval -- --yes                    # runs all tasks; calls the Claude API and costs money
+npm run eval -- fix-slugify --effort medium --repeat 3 --yes
+```
+
+Each task in [`evals/tasks`](evals/tasks) is a small project with a ticket and hidden checks. The result shows how many were solved, at what cost, and whether the workflow claimed success where the hidden checks disagree. Run it before and after changing a prompt, the model or the effort. Three small tasks show large effects only: add tickets from your own backlog.
 
 ## Develop
 
 ```sh
-npm test            # no network or credentials needed
+npm test            # no credentials needed; the sandbox tests need Docker
 npm run typecheck
 npm run sdlc -- --help
 ```
@@ -91,6 +144,10 @@ npm run sdlc -- --help
 |---|---|
 | `src/engine.ts` | Moves a run between stages, gates and retries |
 | `src/stages.ts` | What each stage does, and its prompts |
-| `src/workspace.ts` | Git, file access rules and the test command |
+| `src/build.ts` | Changing code, acceptance tests and verification |
+| `src/watch.ts`, `src/followup.ts` | Working from Jira comments and pull requests |
+| `src/sandbox.ts`, `src/protection.ts` | Where generated code runs and what the model may touch |
+| `src/explore.ts` | The model's read-only tools for searching the repository |
+| `src/workspace.ts` | Git and applying changes |
 | `src/llm.ts`, `src/jira.ts`, `src/github.ts` | Clients for Claude, Jira and GitHub |
-| `src/store.ts`, `src/render.ts` | Run state and readable artifacts |
+| `src/store.ts`, `src/render.ts`, `src/usage.ts` | Run state, readable documents and cost |

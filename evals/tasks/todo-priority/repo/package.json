@@ -1,0 +1,1 @@
+{ "name": "todo", "type": "module", "private": true, "scripts": { "test": "node --test" } }

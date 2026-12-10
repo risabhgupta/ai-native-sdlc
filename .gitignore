@@ -8,3 +8,4 @@ dist/
 *.log
 .idea/
 .vscode/
+evals/results/

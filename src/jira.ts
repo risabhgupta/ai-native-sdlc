@@ -43,10 +43,32 @@ export interface CreateIssue {
   parentKey?: string;
 }
 
+const CommentSchema = z.object({
+  id: z.string(),
+  // Absent when the account has been deleted.
+  author: z.object({ accountId: z.string() }).optional(),
+  updateAuthor: z.object({ accountId: z.string() }).optional(),
+  body: z.unknown(),
+});
+
+export interface JiraComment {
+  id: string;
+  /** Everyone who wrote or edited the comment, since an edit can change what it asks for. */
+  authorIds: string[];
+  text: string;
+}
+
 export interface Jira {
   getIssue(key: string): Promise<JiraIssue>;
   createIssue(issue: CreateIssue): Promise<string>;
-  comment(key: string, text: string): Promise<void>;
+  /** Returns the id of the new comment. */
+  comment(key: string, text: string): Promise<string>;
+  /** Recent comments, newest first. */
+  recentComments(key: string): Promise<JiraComment[]>;
+  /** Keys of matching issues, at most 50. */
+  search(jql: string): Promise<string[]>;
+  /** The account the credentials belong to. */
+  myself(): Promise<{ accountId: string; displayName: string }>;
   /** Returns false if the workflow offers no such transition from the current status. */
   transition(key: string, name: string): Promise<boolean>;
 }
@@ -102,8 +124,29 @@ export class JiraClient implements Jira {
     return z.object({ key: z.string() }).parse(created).key;
   }
 
-  async comment(key: string, text: string): Promise<void> {
-    await this.#request("POST", `/issue/${encodeURIComponent(key)}/comment`, { body: textToAdf(text) });
+  async comment(key: string, text: string): Promise<string> {
+    const path = `/issue/${encodeURIComponent(key)}/comment`;
+    return z.object({ id: z.string() }).parse(await this.#request("POST", path, { body: textToAdf(text) })).id;
+  }
+
+  async recentComments(key: string): Promise<JiraComment[]> {
+    const path = `/issue/${encodeURIComponent(key)}/comment?orderBy=-created&maxResults=100`;
+    const { comments } = z.object({ comments: z.array(CommentSchema) }).parse(await this.#request("GET", path));
+    return comments.map(({ id, author, updateAuthor, body }) => ({
+      id,
+      authorIds: [author, updateAuthor].map((user) => user?.accountId ?? "unknown"),
+      text: adfToText(body),
+    }));
+  }
+
+  async search(jql: string): Promise<string[]> {
+    const query = new URLSearchParams({ jql, fields: "summary", maxResults: "50" });
+    const result = await this.#request("GET", `/search/jql?${query}`);
+    return z.object({ issues: z.array(z.object({ key: z.string() })) }).parse(result).issues.map(({ key }) => key);
+  }
+
+  async myself(): Promise<{ accountId: string; displayName: string }> {
+    return z.object({ accountId: z.string(), displayName: z.string() }).parse(await this.#request("GET", "/myself"));
   }
 
   async transition(key: string, name: string): Promise<boolean> {
@@ -142,11 +185,16 @@ interface AdfNode {
   content?: AdfNode[];
 }
 
-/** Plain text to Atlassian Document Format. Consecutive "- " lines become a bullet list. */
+/** Text to Atlassian Document Format, with "# " lines as headings and consecutive "- " lines as a bullet list. */
 export function textToAdf(text: string): AdfNode & { version: 1 } {
   const content: AdfNode[] = [];
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
+    const heading = /^(#{1,6}) (.+)$/.exec(line);
+    if (heading?.[1] && heading[2]) {
+      content.push({ type: "heading", attrs: { level: heading[1].length }, content: [{ type: "text", text: heading[2] }] });
+      continue;
+    }
     const bullet = /^\s*- (.+)$/.exec(line);
     const paragraph: AdfNode = { type: "paragraph", content: [{ type: "text", text: bullet?.[1] ?? line }] };
     if (!bullet) {

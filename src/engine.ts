@@ -1,4 +1,5 @@
-import { stages, type Context } from "./stages.ts";
+import type { Context } from "./context.ts";
+import { stages } from "./stages.ts";
 import { STAGES, type RunState } from "./types.ts";
 
 /** Runs stages until one needs approval, one fails, or the run is done. */
@@ -22,12 +23,15 @@ export async function advance(context: Context): Promise<void> {
   }
 }
 
-export async function approve(context: Context): Promise<void> {
-  assertAwaiting(context.state);
-  context.state.status = "ready";
-  moveOn(context.state);
-  context.save();
-  await advance(context);
+export async function approve(context: Context, mode?: RunState["mode"]): Promise<void> {
+  const { state } = context;
+  assertAwaiting(state);
+  if (mode) {
+    if (state.stage !== "plan") throw new Error("The mode can only be changed while the plan is waiting for approval");
+    state.mode = mode;
+  }
+  moveOn(state);
+  await proceed(context);
 }
 
 /** Repeats the stage that is waiting, with the reviewer's feedback. */
@@ -35,18 +39,34 @@ export async function reject(context: Context, feedback: string): Promise<void> 
   assertAwaiting(context.state);
   if (!feedback.trim()) throw new Error("Rejecting needs feedback to act on");
   context.state.feedback = feedback;
-  context.state.status = "ready";
-  context.save();
-  await advance(context);
+  await proceed(context);
 }
 
-/** Retries a failed stage, or continues a run that was interrupted. */
-export async function resume(context: Context): Promise<void> {
-  const { state, save } = context;
+/** Retries a failed stage, or continues a run that was interrupted, optionally with guidance. */
+export async function resume(context: Context, feedback?: string): Promise<void> {
+  const { state } = context;
   if (state.status === "awaiting_approval") throw new Error(`The ${state.stage} is waiting for approval: use approve or reject`);
   if (state.status === "done") throw new Error(`Run ${state.id} is already done`);
+  if (feedback?.trim()) state.feedback = feedback;
+  await proceed(context);
+}
+
+/** Sends a delivered run back to work. The result waits for approval again before it is pushed. */
+export async function reopen(context: Context, work: Pick<RunState, "feedback" | "ciFailures">): Promise<void> {
+  const { state } = context;
+  if (state.status !== "done") throw new Error(`Run ${state.id} is not done`);
+  state.stage = "review";
+  Object.assign(state, work);
+  if (state.jira) state.jira.deliveryCommented = false;
+  await proceed(context);
+}
+
+async function proceed(context: Context): Promise<void> {
+  const { state, save } = context;
   state.status = "ready";
   delete state.error;
+  // Whatever was asked in Jira has been answered.
+  if (state.jira) delete state.jira.requestCommentId;
   save();
   await advance(context);
 }
@@ -56,7 +76,7 @@ function assertAwaiting({ id, status }: RunState): void {
 }
 
 function moveOn(state: RunState): void {
-  const next = STAGES[STAGES.indexOf(state.stage) + 1];
+  const next = STAGES.slice(STAGES.indexOf(state.stage) + 1).find((stage) => !stages[stage].skip?.(state));
   if (next) state.stage = next;
   else state.status = "done";
 }

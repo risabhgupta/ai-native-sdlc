@@ -1,8 +1,9 @@
-import type { Design, Plan, Review, RunState, TestResult } from "./types.ts";
+import { isQuick, type Design, type Plan, type Review, type RunState } from "./types.ts";
+import { totalCost } from "./usage.ts";
 
 const bullets = (items: string[]) => items.map((item) => `- ${item}`).join("\n") || "- None";
 
-export function planMarkdown(plan: Plan): string {
+function planMarkdown(plan: Plan, mode: RunState["mode"]): string {
   const stories = plan.stories
     .map(
       (story, i) =>
@@ -12,6 +13,12 @@ export function planMarkdown(plan: Plan): string {
   return `# Plan: ${plan.title}
 
 ${plan.summary}
+
+Next: ${isQuick({ mode, plan }) ? "build it directly, without a separate design (quick mode)" : "a technical design for approval (full mode)"}
+
+## Approach
+
+${plan.approach}
 
 ## Goals
 
@@ -35,7 +42,7 @@ ${bullets(plan.openQuestions)}
 `;
 }
 
-export function designMarkdown(design: Design): string {
+function designMarkdown(design: Design): string {
   return `# Design
 
 ${design.overview}
@@ -43,6 +50,10 @@ ${design.overview}
 ## Decisions
 
 ${bullets(design.decisions.map(({ decision, rationale }) => `**${decision}** ${rationale}`))}
+
+## Interfaces
+
+${design.interfaces}
 
 ## Files
 
@@ -58,12 +69,26 @@ ${design.rollout}
 `;
 }
 
-export function testLine(test: TestResult | undefined): string {
-  if (!test || test.status === "not_configured") return "Not run: no `testCommand` is configured";
-  return `\`${test.command}\` ${test.status}`;
+/** What was verified and how far it can be trusted. */
+function verification({ test, acceptance, changedTests }: RunState): string {
+  const facts = [
+    !test || test.status === "not_configured"
+      ? "Tests were not run: no `testCommand` is configured"
+      : `\`${test.command}\` ${test.status}`,
+  ];
+  if (acceptance) {
+    const confirmed = acceptance.files.filter((file) => file.confirmed).length;
+    facts.push(
+      `${acceptance.files.length} acceptance test files were written independently of the code; ${confirmed} of them were seen to fail before the change`,
+    );
+    if (!acceptance.baselinePassed) facts.push("The test command already failed before the change");
+    facts.push(...acceptance.revisions.map((reason) => `**Check this:** the acceptance tests were corrected afterwards. ${reason}`));
+  }
+  facts.push(...changedTests.map((file) => `**Check this:** the existing test \`${file}\` was changed or deleted`));
+  return bullets(facts);
 }
 
-export function reviewMarkdown(review: Review, test: TestResult | undefined): string {
+function reviewMarkdown(state: RunState, review: Review): string {
   const findings = review.findings.map(
     ({ severity, path, issue, suggestion }) => `**${severity}** \`${path}\`: ${issue} Suggestion: ${suggestion}`,
   );
@@ -74,7 +99,11 @@ export function reviewMarkdown(review: Review, test: TestResult | undefined): st
 
 ${review.summary}
 
-Tests: ${testLine(test)}
+Branch: \`${state.branch}\`
+
+## Verification
+
+${verification(state)}
 
 ## Findings
 
@@ -86,10 +115,34 @@ ${bullets(criteria)}
 `;
 }
 
-export function pullRequestBody(
-  state: RunState,
-  delivery: { summary: string; releaseNotes: string[] },
-): string {
+/** The readable documents of a run. */
+export function artifacts(state: RunState): { name: string; content: string }[] {
+  return [
+    ...(state.plan ? [{ name: "plan.md", content: planMarkdown(state.plan, state.mode) }] : []),
+    ...(state.design ? [{ name: "design.md", content: designMarkdown(state.design) }] : []),
+    ...(state.review ? [{ name: "review.md", content: reviewMarkdown(state, state.review) }] : []),
+  ];
+}
+
+/** The document to read before deciding on the current stage. */
+export const artifactOf = (state: RunState) => artifacts(state).find(({ name }) => name === `${state.stage}.md`);
+
+export function costLine(state: RunState): string {
+  const { usd, complete } = totalCost(state);
+  const requests = state.usage.reduce((sum, usage) => sum + usage.requests, 0);
+  return `$${usd.toFixed(2)}${complete ? "" : " plus models of unknown price"} for ${requests} requests`;
+}
+
+export function costTable(state: RunState): string {
+  return state.usage
+    .map(
+      ({ stage, model, requests, inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens, costUsd }) =>
+        `  ${stage.padEnd(10)} ${model}: ${requests} requests, ${inputTokens + cacheWriteTokens + cacheReadTokens} in (${cacheReadTokens} cached), ${outputTokens} out, ${costUsd === null ? "price unknown" : `$${costUsd.toFixed(2)}`}`,
+    )
+    .join("\n");
+}
+
+export function pullRequestBody(state: RunState, delivery: { summary: string; releaseNotes: string[] }): string {
   const criteria = state.review?.acceptanceCriteria.map(({ criterion, met }) => `- [${met ? "x" : " "}] ${criterion}`);
   const findings = state.review?.findings.map(({ severity, path, issue }) => `**${severity}** \`${path}\`: ${issue}`);
   return `${state.jira ? `Jira: ${state.jira.sourceKey}\n\n` : ""}${delivery.summary}
@@ -100,9 +153,9 @@ As assessed by the AI review:
 
 ${criteria?.join("\n") || "- None recorded"}
 
-## Tests
+## Verification
 
-${testLine(state.test)}
+${verification(state)}
 
 ## Open review findings
 

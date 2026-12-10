@@ -1,6 +1,6 @@
 {
   "name": "ai-native-sdlc",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "AI-native SDLC workflow: from a Jira issue or brief to a reviewed pull request, with human approval gates",
   "private": true,
   "type": "module",
@@ -18,7 +18,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/*.test.ts\"",
-    "prepare": "npm run build"
+    "prepare": "npm run build",
+    "eval": "node evals/run.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

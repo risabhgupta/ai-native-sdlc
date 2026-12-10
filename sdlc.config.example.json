@@ -1,13 +1,26 @@
 {
   "model": "claude-opus-5-5",
   "effort": "high",
+  "maxCostUsd": 25,
+  "baseBranch": "main",
   "testCommand": "npm test",
   "testTimeoutSeconds": 600,
+  "sandbox": {
+    "image": "node:24",
+    "network": "none",
+    "memory": "4g",
+    "cpus": 2,
+    "exclude": []
+  },
   "maxFixAttempts": 3,
   "maxReviewRounds": 2,
+  "maxFollowUps": 3,
   "jira": {
     "projectKey": "PROJ",
     "createIssues": true,
-    "transitions": { "start": "In Progress", "review": "In Review" }
+    "transitions": { "start": "In Progress", "review": "In Review", "done": "Done" },
+    "approvers": ["your-jira-account-id"],
+    "intakeLabel": "ai-sdlc",
+    "maxOpenRuns": 3
   }
 }
