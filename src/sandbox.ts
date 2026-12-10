@@ -11,7 +11,7 @@ const run = promisify(execFile);
 const MAX_OUTPUT = 20_000;
 // Credentials the project's own tests have no business reading, and a variable that would make
 // a nested `node --test` report success whatever happens.
-const WITHHELD_ENV = /^(ANTHROPIC_|JIRA_|GH_|GITHUB_TOKEN$|NODE_TEST_CONTEXT$)/;
+const WITHHELD_ENV = /^(ANTHROPIC_|JIRA_|GH_|GITHUB_TOKEN$|CLAUDE_CODE_OAUTH_TOKEN$|NODE_TEST_CONTEXT$)/;
 
 /** Runs the project's test command, in a container if one is configured. */
 export async function runCommand(

@@ -32,8 +32,7 @@ export function costOf(model: string, tokens: TokenCounts): number | null {
 }
 
 /** Adds one request to the run's totals, kept per stage and model. */
-export function recordUsage(state: RunState, model: string, tokens: TokenCounts): void {
-  const cost = costOf(model, tokens);
+export function recordUsage(state: RunState, model: string, tokens: TokenCounts, cost = costOf(model, tokens)): void {
   const entry = state.usage.find((usage) => usage.stage === state.stage && usage.model === model);
   if (!entry) {
     state.usage.push({ stage: state.stage, model, requests: 1, ...tokens, costUsd: cost });
@@ -57,6 +56,6 @@ export function totalCost(state: RunState): { usd: number; complete: boolean } {
 export function assertWithinBudget(state: RunState, maxCostUsd: number): void {
   const { usd } = totalCost(state);
   if (usd >= maxCostUsd) {
-    throw new Error(`The run has cost $${usd.toFixed(2)}, reaching maxCostUsd (${maxCostUsd}); raise it and run \`sdlc resume\` to continue`);
+    throw new Error(`The run has used about $${usd.toFixed(2)}, reaching maxCostUsd (${maxCostUsd}); raise it and run \`sdlc resume\` to continue`);
   }
 }

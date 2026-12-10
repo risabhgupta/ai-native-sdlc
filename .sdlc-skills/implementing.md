@@ -1,0 +1,8 @@
+- Node runs the TypeScript in `src/` directly by stripping types. Enums, parameter properties and namespaces do not work. Import with the `.ts` extension, and use `import type` for types.
+- Support Node 22.18. Check that a Node API is not newer than that.
+- Do not add dependencies. `@anthropic-ai/sdk` and `zod` are the only ones, and Node covers the rest.
+- All git commands go through `Workspace.git`, which switches repository hooks off. All commands that run a project's code go through `runCommand` in `src/sandbox.ts`.
+- Text from tickets, files, test output and CI goes into a prompt only inside `section(...)`. The `human_feedback` section is for approvers alone.
+- Call `save()` right after every effect outside the process, so that a retry does not repeat it.
+- A new field in `RunStateSchema` also needs its initial value in `RunStore.create`.
+- A new setting needs a default in `src/config.ts`, a line in the README table and, if useful, an entry in `sdlc.config.example.json`.

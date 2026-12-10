@@ -1,4 +1,5 @@
 {
+  "backend": "claude-code",
   "model": "claude-opus-5-5",
   "effort": "high",
   "maxCostUsd": 25,
@@ -13,6 +14,7 @@
     "exclude": []
   },
   "maxFixAttempts": 3,
+  "maxCritiqueRounds": 1,
   "maxReviewRounds": 2,
   "maxFollowUps": 3,
   "jira": {

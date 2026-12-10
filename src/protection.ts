@@ -5,7 +5,7 @@ import { CONFIG_FILE } from "./config.ts";
 const PROTECTED = [
   /(^|\/)\.git(\/|$)/i,
   /(^|\/)\.git(modules|attributes)$/i,
-  /^\.sdlc(\/|$)/i,
+  /^\.sdlc(-skills)?(\/|$)/i,
   new RegExp(`^${CONFIG_FILE}$`, "i"),
   /^\.github\/(workflows|actions|agents|instructions|prompts|hooks|skills)(\/|$)/i,
   /^\.github\/copilot-[^/]*$/i,

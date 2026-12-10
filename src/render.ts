@@ -84,7 +84,7 @@ function verification({ test, acceptance, changedTests }: RunState): string {
     if (!acceptance.baselinePassed) facts.push("The test command already failed before the change");
     facts.push(...acceptance.revisions.map((reason) => `**Check this:** the acceptance tests were corrected afterwards. ${reason}`));
   }
-  facts.push(...changedTests.map((file) => `**Check this:** the existing test \`${file}\` was changed or deleted`));
+  facts.push(...changedTests.map((file) => `**Check this:** the existing test \`${file}\` had lines changed or removed`));
   return bullets(facts);
 }
 
@@ -130,7 +130,7 @@ export const artifactOf = (state: RunState) => artifacts(state).find(({ name }) 
 export function costLine(state: RunState): string {
   const { usd, complete } = totalCost(state);
   const requests = state.usage.reduce((sum, usage) => sum + usage.requests, 0);
-  return `$${usd.toFixed(2)}${complete ? "" : " plus models of unknown price"} for ${requests} requests`;
+  return `about $${usd.toFixed(2)}${complete ? "" : " plus models of unknown price"} at API prices, ${requests} requests`;
 }
 
 export function costTable(state: RunState): string {
