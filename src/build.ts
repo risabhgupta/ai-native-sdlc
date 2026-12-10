@@ -56,7 +56,7 @@ export async function changeCode(
         section("design", state.design) +
         files +
         section("reserved_paths", reserved.join("\n")) +
-        `${task}\n\nUse the tools to read whatever else you need before changing it. Independent acceptance tests that you cannot see live at the reserved paths, if there are any; do not create or look for those files. Git, CI, editor and AI agent configuration can only be changed by a person.` +
+        `${task}\n\nUse the tools to read whatever else you need before changing it. Independent acceptance tests that you cannot see live at the reserved paths, if there are any; do not create or look for those files. Git, CI, editor and AI agent configuration can only be changed by a person. Write invisible and combining characters in code as escape sequences, never as the characters themselves; in your JSON answer that takes a doubled backslash.` +
         (optional ? " If nothing needs to change, return no changes." : "") +
         (rejection && `\n\nYour previous answer was not applied:\n${rejection}`),
     });

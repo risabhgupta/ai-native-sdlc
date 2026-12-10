@@ -1,6 +1,8 @@
 # AI Native SDLC
 
-A command-line workflow that takes a Jira issue, or a plain brief, through the whole software delivery lifecycle to a reviewed pull request, and looks after that pull request until it is merged. Claude does the work of each stage. A person approves the plan, the design and the final review, from the command line or from Jira.
+A command-line workflow that takes a Jira issue, or a plain brief, through the whole software delivery lifecycle to a reviewed pull request, and looks after that pull request until it is merged. Claude does the work of each stage. A person approves the plan, the design and the final review, from the command line, in a Claude Code window, or from Jira.
+
+It runs on your [Claude Code](https://code.claude.com/docs/en/setup) login: each step launches its own session. You need no API key.
 
 ```mermaid
 flowchart LR
@@ -80,7 +82,7 @@ Accepted lessons are saved in `.sdlc-skills/lessons.json`. Commit that file to s
 
 ## Set up
 
-You need Node.js 22.18 or later, git, the [GitHub CLI](https://cli.github.com/) signed in with `gh auth login`, [Docker](https://docs.docker.com/get-started/get-docker/) for the sandbox, and an [Anthropic API key](https://platform.claude.com/).
+You need Node.js 22.18 or later, git, the [GitHub CLI](https://cli.github.com/) signed in with `gh auth login`, [Docker](https://docs.docker.com/get-started/get-docker/) for the sandbox, and [Claude Code](https://code.claude.com/docs/en/setup), signed in with `claude auth login`.
 
 ```sh
 git clone https://github.com/risabhgupta/ai-native-sdlc.git
@@ -91,23 +93,34 @@ npm link        # makes the `sdlc` command available
 
 Then, in the repository you want to change:
 
-1. Copy [`.env.example`](.env.example) to `.env` and fill it in. Make sure git ignores `.env`.
-2. Copy [`sdlc.config.example.json`](sdlc.config.example.json) to `sdlc.config.json`, edit it and commit it. Remove what you do not need: every setting is optional.
+1. Copy [`sdlc.config.example.json`](sdlc.config.example.json) to `sdlc.config.json`, edit it and commit it. Remove what you do not need: every setting is optional.
+2. For Jira, copy [`.env.example`](.env.example) to `.env` and fill it in. Make sure git ignores `.env`.
 3. Run `sdlc doctor`. It checks every connection and runs your tests in the sandbox, without spending tokens or changing anything.
 
 ## Use
 
 ```sh
+sdlc window                      # do everything below by talking
 sdlc start --issue PROJ-123      # or --brief brief.md, or --text "Add a ..."
 sdlc approve                     # accept the waiting stage and continue
 sdlc reject --feedback "Split story 2, and keep the old endpoint"
 sdlc resume                      # retry after a failure; add --feedback to give guidance
 sdlc followup                    # act on CI failures and change requests
 sdlc learn                       # decide on lessons from a finished run
-sdlc status                      # where a run is, and what each stage cost
+sdlc status                      # where a run is, and what each stage used
 ```
 
 Each run stops at a gate and prints the file to read. Runs are stored in `.sdlc/` in the target repository, which git ignores automatically.
+
+### In a Claude Code window
+
+`sdlc window`, or `sdlc window "Add a --version option"`, opens Claude Code in your terminal. It starts the work, shows you each plan, design and review, and passes on your decisions. It cannot decide for you: Claude Code asks for your permission before every approval.
+
+### How steps use Claude
+
+With `backend` set to `claude-code`, each step launches a Claude Code session in the background and closes it when the step is done. A session starts in an empty folder, without your settings, `CLAUDE.md`, plugins or any built-in tools. It can only search and read this repository through tools that `sdlc` provides. An `ANTHROPIC_API_KEY` in the environment is ignored, so that your login is used.
+
+Sessions count towards the usage limits of your plan. When a limit is reached the run stops, and `sdlc resume` continues it later. Plans are [meant for ordinary, individual use](https://code.claude.com/docs/en/legal-and-compliance). For a service that others use, or a `watch` that runs all day, set `backend` to `api` and put an [API key](https://platform.claude.com/) in `.env`.
 
 **Quick mode.** The plan judges the size of the work. Small work goes straight from the approved plan to the code, so you approve twice instead of three times. Decide for yourself with `--mode quick` or `--mode full`, either at `start` or when you approve the plan.
 
@@ -130,9 +143,10 @@ Only replies that come after the question count, and only if nobody but an appro
 
 | Key | Default | Meaning |
 |---|---|---|
+| `backend` | `claude-code` | `claude-code` launches sessions with your login, `api` uses an API key |
 | `model` | `claude-opus-5-5` | Claude model |
 | `effort` | `high` | `low`, `medium`, `high`, `xhigh` or `max`: thoroughness against cost |
-| `maxCostUsd` | `25` | A run stops before its next request once it has cost this much |
+| `maxCostUsd` | `25` | A run stops before its next step once it has used this much, at API prices |
 | `baseBranch` | current branch | Where work starts and what pull requests target |
 | `testCommand` | none | Command that verifies a change. Without it nothing is tested, and the pull request says so |
 | `testTimeoutSeconds` | `600` | Time limit for the test command |
@@ -156,7 +170,7 @@ Only replies that come after the question count, and only if nobody but an appro
 
 **How stories map to Jira.** An epic gets stories. A story, task or bug gets sub-tasks. A sub-task gets none, because Jira allows nothing below it. Quick mode creates none. Only Jira Cloud is supported.
 
-**Cost.** Costs are estimates from [list prices](https://platform.claude.com/docs/en/about-claude/pricing) built into [`src/usage.ts`](src/usage.ts). For a model that is not listed there, the limit does not apply.
+**Cost.** Amounts are estimates at [API list prices](https://platform.claude.com/docs/en/about-claude/pricing). With a Claude plan you are not billed for them, unless you have turned on extra usage beyond your limits, but they show how much of your limits a run uses. With the `api` backend, prices are built into [`src/usage.ts`](src/usage.ts), and the limit does not apply to a model that is not listed there.
 
 ## Safety
 
@@ -164,13 +178,13 @@ Only replies that come after the question count, and only if nobody but an appro
 - **Protected files.** The model cannot write outside the repository, to secrets or git-ignored files, or to anything that runs code or steers tools elsewhere: git, CI, hook and editor configuration, and instructions for AI agents such as `CLAUDE.md` and its own `.sdlc-skills`.
 - **Git hooks** of the repository are skipped, because they would run generated code outside the sandbox. Keep those checks in your CI too.
 - **Approvals.** Nothing is created in Jira before you approve the plan, and nothing is pushed before you approve the review. Once pushed, your CI runs the code with whatever access you give it.
-- **Data.** The brief, the files the model reads and test output are sent to the Anthropic API. Files that look like secrets (`.env`, private keys, `.npmrc`) are never sent.
+- **Data.** The brief, the files the model reads and test output are sent to Anthropic. Files that look like secrets (`.env`, private keys, `.npmrc`) are never sent.
 
 ## Measure
 
 ```sh
 npm run eval                             # shows what would run
-npm run eval -- --yes                    # runs all tasks; calls the Claude API and costs money
+npm run eval -- --yes                    # runs all tasks; uses your plan, or costs money with --backend api
 npm run eval -- fix-slugify --effort medium --repeat 3 --yes
 npm run eval -- --compare-skills --repeat 3 --yes    # the same tasks with and without skills
 ```
@@ -196,5 +210,7 @@ npm run sdlc -- --help
 | `src/sandbox.ts`, `src/protection.ts` | Where generated code runs and what the model may touch |
 | `src/explore.ts` | The model's read-only tools for searching the repository |
 | `src/workspace.ts` | Git and applying changes |
-| `src/llm.ts`, `src/jira.ts`, `src/github.ts` | Clients for Claude, Jira and GitHub |
+| `src/claude-code.ts`, `src/tool-server.ts` | Launching Claude Code sessions and giving them tools |
+| `src/window.ts`, `window/guide.md` | The interactive window |
+| `src/llm.ts`, `src/jira.ts`, `src/github.ts` | Clients for the Claude API, Jira and GitHub |
 | `src/store.ts`, `src/render.ts`, `src/usage.ts` | Run state, readable documents and cost |

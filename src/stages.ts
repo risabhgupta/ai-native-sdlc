@@ -255,8 +255,13 @@ async function review(context: Context): Promise<void> {
     });
     await test(context);
   }
-  const changed = await workspace.git("diff", "--name-only", "--no-renames", "--diff-filter=MD", "-z", `${required(state, "baseSha")}...HEAD`);
-  state.changedTests = changed.split("\0").filter(isTestFile);
+  const changes = await workspace.git("diff", "--numstat", "--no-renames", "--diff-filter=MD", "-z", `${required(state, "baseSha")}...HEAD`);
+  // Adding tests to a file is harmless. Only lines taken away can hide a problem.
+  state.changedTests = changes
+    .split("\0")
+    .map((line) => line.split("\t"))
+    .filter(([, removed, file]) => removed !== "0" && file && isTestFile(file))
+    .map(([, , file = ""]) => file);
   await commitAcceptanceTests(context);
 }
 

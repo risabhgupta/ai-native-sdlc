@@ -31,7 +31,8 @@ export interface Llm {
 export interface LlmHooks {
   /** Called before every request; throws to stop the run, for example over budget. */
   beforeRequest: () => void;
-  onUsage: (model: string, tokens: TokenCounts) => void;
+  /** `costUsd` is given where the cost is already known. */
+  onUsage: (model: string, tokens: TokenCounts, costUsd?: number) => void;
 }
 
 const MAX_TOOL_ROUNDS = 40;

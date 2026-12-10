@@ -9,7 +9,8 @@
   },
   "files": [
     "dist",
-    "skills"
+    "skills",
+    "window"
   ],
   "engines": {
     "node": ">=22.18"

@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { ClaudeCodeLlm } from "./claude-code.ts";
 import { loadConfig } from "./config.ts";
 import type { Context } from "./context.ts";
 import { diagnose } from "./doctor.ts";
@@ -19,11 +20,13 @@ import { RunStore } from "./store.ts";
 import type { RunState } from "./types.ts";
 import { assertWithinBudget, recordUsage } from "./usage.ts";
 import { assertWatchable, tick } from "./watch.ts";
+import { openWindow } from "./window.ts";
 import { Workspace } from "./workspace.ts";
 
 const USAGE = `sdlc: from a Jira issue or brief to a reviewed pull request
 
 Usage, inside the git repository to change:
+  sdlc window ["what to do"]        Open a Claude Code window and do all of this by talking
   sdlc doctor                       Check that everything a run needs is set up
   sdlc start --issue PROJ-123       Start from a Jira issue
   sdlc start --brief brief.md       Start from a file
@@ -36,7 +39,7 @@ Usage, inside the git repository to change:
   sdlc learn [run]                  Propose lessons from a run for future ones
   sdlc learn [run] --accept 1,3     Keep some of them ("all" or "none" also work)
   sdlc skills                       Show the skills and lessons each step uses
-  sdlc status [run]                 Show one run and what it cost
+  sdlc status [run]                 Show one run and what it used
   sdlc list                         List all runs
 
 Options:
@@ -79,10 +82,10 @@ async function main(): Promise<void> {
     state,
     config,
     workspace,
-    llm: new ClaudeLlm(config, {
+    llm: new (config.backend === "api" ? ClaudeLlm : ClaudeCodeLlm)(config, {
       beforeRequest: () => assertWithinBudget(state, config.maxCostUsd),
-      onUsage: (model, tokens) => {
-        recordUsage(state, model, tokens);
+      onUsage: (model, tokens, cost) => {
+        recordUsage(state, model, tokens, cost);
         store.save(state);
       },
     }),
@@ -99,7 +102,7 @@ async function main(): Promise<void> {
     if (state.jira) console.log(`Jira: ${[state.jira.sourceKey, ...Object.values(state.jira.children)].join(", ")}`);
     if (state.branch) console.log(`Branch: ${state.branch}`);
     if (state.prUrl) console.log(`Pull request: ${state.prUrl}`);
-    console.log(`Cost so far: ${costLine(state)}`);
+    console.log(`Used so far: ${costLine(state)}`);
     if (state.status === "failed") console.log(`Error: ${state.error}\nRetry with: sdlc resume ${state.id}`);
     const artifact = artifactOf(state);
     if (state.status === "awaiting_approval" && artifact) {
@@ -128,6 +131,9 @@ async function main(): Promise<void> {
   switch (command) {
     case "doctor":
       if (!(await diagnose(workspace, config, jira, console.log))) process.exitCode = 1;
+      break;
+    case "window":
+      await openWindow(workspace.root, import.meta.filename, runId);
       break;
     case "start": {
       const sources = [values.issue, values.brief, values.text].filter((value) => value !== undefined);

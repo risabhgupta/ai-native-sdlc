@@ -17,9 +17,11 @@ const SandboxSchema = z.strictObject({
 export type SandboxConfig = z.infer<typeof SandboxSchema>;
 
 const ConfigSchema = z.strictObject({
+  /** claude-code launches a Claude Code session for each step, with your login. api calls the Claude API with a key. */
+  backend: z.enum(["claude-code", "api"]).default("claude-code"),
   model: z.string().default("claude-opus-5-5"),
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]).default("high"),
-  /** A run stops before its next request once it has cost this much. */
+  /** A run stops before its next step once it has used this much, at the list prices of the API. */
   maxCostUsd: z.number().positive().default(25),
   /** Branch that work starts from and pull requests target. Defaults to the one checked out at `start`. */
   baseBranch: z.string().optional(),

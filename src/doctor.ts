@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { describeLogin } from "./claude-code.ts";
 import type { Config } from "./config.ts";
 import type { Jira } from "./jira.ts";
 import { createClient } from "./llm.ts";
@@ -28,7 +29,10 @@ export async function diagnose(workspace: Workspace, config: Config, jira: () =>
     await run("gh", ["auth", "status"], { cwd: workspace.root });
     return (await run("gh", ["repo", "view", "--json", "url", "--jq", ".url"], { cwd: workspace.root })).stdout.trim();
   });
-  await check("Claude", async () => (await createClient({ maxRetries: 0 }).models.retrieve(config.model)).display_name);
+  await check("Claude", async () => {
+    if (config.backend === "claude-code") return describeLogin();
+    return (await createClient({ maxRetries: 0 }).models.retrieve(config.model)).display_name;
+  });
   const usesJira = Boolean(config.jira.projectKey || process.env["JIRA_BASE_URL"]);
   if (usesJira) {
     await check("Jira", async () => {

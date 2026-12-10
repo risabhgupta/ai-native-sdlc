@@ -37,7 +37,15 @@ export function ask<T>(
   context.log(`  ${request.label}...`);
   const instructions = context.skills.instructions(skills);
   const system = instructions ? `${SYSTEM}\n\n${instructions}` : SYSTEM;
-  return context.llm.generate({ system, ...request, ...(explorer && { tools: explorer.tools }) });
+  // Shows what a session is looking at while it works.
+  const tools = explorer?.tools.map((tool) => ({
+    ...tool,
+    run: (input: unknown) => {
+      context.log(`    ${tool.name} ${Object.values(input as object).join(" ")}`.trimEnd().slice(0, 120));
+      return tool.run(input);
+    },
+  }));
+  return context.llm.generate({ system, ...request, ...(tools && { tools }) });
 }
 
 export function required<K extends keyof RunState>(state: RunState, key: K): NonNullable<RunState[K]> {

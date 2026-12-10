@@ -237,15 +237,17 @@ test("blocking findings are fixed and reviewed again, up to the limit", async ()
 
 test("changed existing tests are pointed out", async () => {
   const h = await harness({
-    files: { "greet.test.txt": "old\n" },
+    files: { "greet.test.txt": "old\n", "more.test.txt": "kept\n" },
     responses: [smallPlan, async (tools: LlmTool[]) => {
       await tools.find(({ name }) => name === "read_file")!.run({ path: "greet.test.txt" });
-      return write("greet.test.txt", "new\n");
+      const addition = { path: "more.test.txt", action: "edit", content: "", edits: [{ oldText: "kept\n", newText: "kept\nadded\n" }] };
+      return { summary: "Change tests", changes: [...write("greet.test.txt", "new\n").changes, addition] };
     }, approved, delivery],
   });
   await toReview(h);
   await approve(h.context);
-  assert.match(h.pullRequests[0]?.body ?? "", /existing test `greet.test.txt` was changed or deleted/);
+  assert.deepEqual(h.context.state.changedTests, ["greet.test.txt"], "adding tests is not suspicious");
+  assert.match(h.pullRequests[0]?.body ?? "", /existing test `greet.test.txt` had lines changed or removed/);
 });
 
 test("review rework that breaks the tests can never be delivered by resuming", async () => {

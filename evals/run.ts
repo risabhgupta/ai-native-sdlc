@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { ClaudeCodeLlm } from "../src/claude-code.ts";
 import { parseConfig, type Config } from "../src/config.ts";
 import type { Context } from "../src/context.ts";
 import { advance, approve } from "../src/engine.ts";
@@ -91,6 +92,7 @@ async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
+      backend: { type: "string" },
       model: { type: "string" },
       effort: { type: "string" },
       "max-cost": { type: "string" },
@@ -105,6 +107,7 @@ async function main(): Promise<void> {
   const repeat = Number(values.repeat ?? 1);
   if (!Number.isInteger(repeat) || repeat < 1) throw new Error("--repeat must be a positive whole number");
   const config = parseConfig({
+    ...(values.backend && { backend: values.backend }),
     ...(values.model && { model: values.model }),
     ...(values.effort && { effort: values.effort }),
     maxCostUsd: Number(values["max-cost"] ?? 10),
@@ -115,9 +118,9 @@ async function main(): Promise<void> {
   const withoutSkills = { ...config, disabledSkills: [...SKILLS] };
   const variants = values["compare-skills"] ? [config, withoutSkills] : [values["no-skills"] ? withoutSkills : config];
   const runs = tasks.length * repeat * variants.length;
-  console.log(`${runs} runs with ${config.model} at ${config.effort} effort, at most about $${config.maxCostUsd} each`);
+  console.log(`${runs} runs with ${config.model} at ${config.effort} effort, at most about $${config.maxCostUsd} each at API prices`);
   if (!values.yes) {
-    console.log("This calls the Claude API and costs real money. Add --yes to go ahead.");
+    console.log(`This ${config.backend === "api" ? "calls the Claude API and costs real money" : "counts towards the usage limits of your Claude plan"}. Add --yes to go ahead.`);
     return;
   }
   const results: EvalResult[] = [];
@@ -125,10 +128,10 @@ async function main(): Promise<void> {
     for (const [task, variant] of tasks.flatMap((each) => variants.map((settings) => [each, settings] as const))) {
       console.log(`\n=== ${task.name} (${round}/${repeat})${variant === withoutSkills ? ", without skills" : ""}`);
       const llmFor = (state: RunState, save: () => void) =>
-        new ClaudeLlm(config, {
+        new (config.backend === "api" ? ClaudeLlm : ClaudeCodeLlm)(config, {
           beforeRequest: () => assertWithinBudget(state, config.maxCostUsd),
-          onUsage: (model, tokens) => {
-            recordUsage(state, model, tokens);
+          onUsage: (model, tokens, cost) => {
+            recordUsage(state, model, tokens, cost);
             save();
             console.log(`    ${costLine(state)}`);
           },
