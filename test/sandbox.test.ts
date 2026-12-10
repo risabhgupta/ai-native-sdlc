@@ -17,8 +17,8 @@ const hasDocker = (() => {
     return false;
   }
 })();
-// CI must not skip these quietly.
-const docker = { skip: !hasDocker && !process.env["CI"] && "Docker is not running" };
+// GitHub Actions must not skip these quietly.
+const docker = { skip: !hasDocker && !process.env["GITHUB_ACTIONS"] && "Docker is not running" };
 
 function project() {
   const root = createRepo({ "a.txt": "hello", ".env": "KEY=hunter2", "server.pem": "hunter2" });
